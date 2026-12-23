@@ -1,0 +1,141 @@
+{
+ "name": "GCE — جدول الكروت من السطور",
+ "nodes": [
+  {
+   "parameters": {
+    "path": "gce-cards",
+    "options": {},
+    "responseMode": "responseNode"
+   },
+   "id": "d0000000-0000-4000-8000-000000000001",
+   "name": "Webhook",
+   "type": "n8n-nodes-base.webhook",
+   "typeVersion": 2,
+   "position": [
+    -660,
+    0
+   ],
+   "webhookId": "gce-cards"
+  },
+  {
+   "parameters": {
+    "jsCode": "const b = $input.first().json.body || $input.first().json;\nconst lines = b.lines || [];\nconst topic = b.topic || '';\nconst numbered = lines.map(function (l, i) { return (i + 1) + ') ' + l; }).join(String.fromCharCode(10));\nconst prompt = 'انت مسؤول كروت قناة مصرية عن صيانة مرسيدس. عندك ' + lines.length + ' سطر صوتي عن: ' + topic + '.' +\n  String.fromCharCode(10) + 'السطور:' + String.fromCharCode(10) + numbered +\n  String.fromCharCode(10) + 'لكل سطر اكتب كارت واحد بالحقول دي:' +\n  ' kicker (٢ كلمات عربي كحد أقصى، أقل من ١٨ حرف)، title (عربي، أقل من ٤٥ حرف، من غير أي نقطة أو فاصلة أو علامة ترقيم)، num (رقم عربي لو السطر فيه رقم وإلا سلسلة فاضية)، word (كلمة مفتاحية واحدة عربي أو سلسلة فاضية)، visual (واحد من: keyword, big, quote, car, badge).' +\n  String.fromCharCode(10) + 'رجّع JSON array بس، عدد عناصره ' + lines.length + '، وكل عنصر فيه lines (رقم السطر) و kicker و title و num و word و visual.';\nreturn [{ json: { topic: topic, prompt: prompt, count: lines.length } }];"
+   },
+   "id": "d0000000-0000-4000-8000-000000000002",
+   "name": "BuildPrompt",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    -440,
+    0
+   ]
+  },
+  {
+   "parameters": {
+    "method": "POST",
+    "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent",
+    "sendHeaders": true,
+    "headerParameters": {
+     "parameters": [
+      {
+       "name": "x-goog-api-key",
+       "value": "REPLACE_WITH_GEMINI_KEY"
+      }
+     ]
+    },
+    "sendBody": true,
+    "specifyBody": "json",
+    "jsonBody": "{\n  \"contents\": [\n    { \"parts\": [ { \"text\": \"{{ $json.prompt }}\" } ] }\n  ],\n  \"generationConfig\": { \"maxOutputTokens\": 4000 }\n}",
+    "options": {}
+   },
+   "id": "d0000000-0000-4000-8000-000000000003",
+   "name": "GeminiCall",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "position": [
+    -220,
+    0
+   ],
+   "retryOnFail": true,
+   "maxTries": 3,
+   "waitBetweenTries": 2000
+  },
+  {
+   "parameters": {
+    "jsCode": "const r = $input.first().json;\nconst c = (r.candidates && r.candidates[0]) || {};\nconst parts = (c.content && c.content.parts) || [];\nconst raw = parts.map(function (p) { return p.text || ''; }).join('').trim();\nconst body = ($('Webhook').first().json.body) || {};\nconst lines = body.lines || [];\nlet arr = [];\nlet parseError = '';\ntry {\n  const a = raw.indexOf('['); const b = raw.lastIndexOf(']');\n  arr = JSON.parse(raw.slice(a, b + 1));\n} catch (e) { parseError = String(e.message || e); }\nconst allowedVisual = ['keyword', 'big', 'quote', 'car', 'badge'];\nconst badChars = /[.,!?;:،؛؟]/;\nconst reasons = [];\nif (parseError) reasons.push('parse');\nif (!Array.isArray(arr) || arr.length !== lines.length) reasons.push('count=' + (Array.isArray(arr) ? arr.length : 'none') + '/' + lines.length);\nconst rows = [];\nfor (let i = 0; i < lines.length; i++) {\n  const o = arr[i] || {};\n  const kicker = String(o.kicker || '').trim();\n  const title = String(o.title || '').trim();\n  const num = String(o.num || '').trim();\n  const word = String(o.word || '').trim();\n  const visual = String(o.visual || 'keyword').trim();\n  if (!title) reasons.push('title-empty@' + (i + 1));\n  if (title.length > 45) reasons.push('title-long@' + (i + 1));\n  if (badChars.test(title)) reasons.push('title-punct@' + (i + 1));\n  if (badChars.test(kicker)) reasons.push('kicker-punct@' + (i + 1));\n  if (kicker.length > 18) reasons.push('kicker-long@' + (i + 1));\n  if (/[A-Za-z]/.test(title + kicker + num + word)) reasons.push('latin@' + (i + 1));\n  if (allowedVisual.indexOf(visual) === -1) reasons.push('visual@' + (i + 1));\n  rows.push({ shot: String(i + 1), lines: String(i + 1), visual: visual, kicker: kicker, title: title, sub: '', word: word, num: num, chip: '' });\n}\nconst cols = ['shot', 'lines', 'visual', 'kicker', 'title', 'sub', 'word', 'num', 'chip'];\nconst esc = function (v) { const s = String(v == null ? '' : v); return /[\",\\n]/.test(s) ? '\"' + s.replace(/\"/g, '\"\"') + '\"' : s; };\nconst csv = [cols.join(',')].concat(rows.map(function (row) { return cols.map(function (k) { return esc(row[k]); }).join(','); })).join(String.fromCharCode(10));\nreturn [{ json: { ok: reasons.length === 0, reasons: reasons.slice(0, 12), rows_count: rows.length, csv: csv } }];"
+   },
+   "id": "d0000000-0000-4000-8000-000000000004",
+   "name": "Assemble",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    0,
+    0
+   ]
+  },
+  {
+   "parameters": {
+    "respondWith": "json",
+    "responseBody": "={{ JSON.stringify($json) }}",
+    "options": {}
+   },
+   "id": "d0000000-0000-4000-8000-000000000005",
+   "name": "Respond",
+   "type": "n8n-nodes-base.respondToWebhook",
+   "typeVersion": 1.1,
+   "position": [
+    220,
+    0
+   ]
+  }
+ ],
+ "connections": {
+  "Webhook": {
+   "main": [
+    [
+     {
+      "node": "BuildPrompt",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "BuildPrompt": {
+   "main": [
+    [
+     {
+      "node": "GeminiCall",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "GeminiCall": {
+   "main": [
+    [
+     {
+      "node": "Assemble",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Assemble": {
+   "main": [
+    [
+     {
+      "node": "Respond",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  }
+ },
+ "settings": {
+  "executionOrder": "v1"
+ }
+}
