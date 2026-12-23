@@ -1,0 +1,47 @@
+name: toolcheck
+on:
+  workflow_dispatch:
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install tools
+        run: |
+          python -m pip install --quiet --upgrade pip
+          python -m pip install --quiet faster-whisper auto-editor onnxruntime numpy pillow
+      - name: Versions
+        run: |
+          python -c "import faster_whisper, onnxruntime, numpy, PIL; print('faster-whisper', faster_whisper.__version__); print('onnxruntime', onnxruntime.__version__)"
+          auto-editor --version
+      - name: auto-editor real trim test
+        run: |
+          set -e
+          ffmpeg -hide_banner -loglevel error -f lavfi -i "sine=frequency=440:duration=10" -af "volume=enable='between(t,3,6)':volume=0" -ar 16000 -ac 1 /tmp/in.wav
+          python - <<'PY'
+          import wave
+          w=wave.open('/tmp/in.wav'); print('in_seconds', round(w.getnframes()/w.getframerate(),2))
+          PY
+          START=$(date +%s%N)
+          auto-editor /tmp/in.wav --edit audio:threshold=4% -o /tmp/out.wav
+          END=$(date +%s%N)
+          echo "AUTOEDITOR elapsed_ms=$(( (END-START)/1000000 ))"
+          python - <<'PY'
+          import wave
+          for p in ['/tmp/in.wav','/tmp/out.wav']:
+              w=wave.open(p); print(p, round(w.getnframes()/w.getframerate(),2))
+          PY
+      - name: faster-whisper real test
+        run: |
+          python - <<'PY'
+          import time
+          from faster_whisper import WhisperModel
+          t0=time.time(); m=WhisperModel("tiny", device="cpu", compute_type="int8"); t1=time.time()
+          segs,info=m.transcribe("/tmp/in.wav", language="ar", beam_size=1)
+          _=list(segs); t2=time.time()
+          print(f"FW load={t1-t0:.1f}s transcribe={t2-t1:.2f}s audio={info.duration:.1f}s rtf={(t2-t1)/max(info.duration,0.01):.2f}")
+          PY
