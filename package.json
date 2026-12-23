@@ -1,0 +1,14 @@
+{
+  "name": "gce-3d-rig",
+  "version": "1.0.0",
+  "private": true,
+  "dependencies": {
+    "@remotion/cli": "4.0.551",
+    "@remotion/three": "4.0.551",
+    "@react-three/fiber": "8.17.10",
+    "react": "18.3.1",
+    "react-dom": "18.3.1",
+    "remotion": "4.0.551",
+    "three": "0.160.0"
+  }
+}

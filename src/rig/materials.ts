@@ -1,0 +1,10 @@
+export const shellPaint = {color: '#94a1b0', metalness: 0.62, roughness: 0.40};
+export const shellInner = {color: '#1a2029', metalness: 0.7, roughness: 0.5};
+export const steelBright = {color: '#b6c0cb', metalness: 1.0, roughness: 0.24};
+export const steelMid = {color: '#7c8794', metalness: 0.95, roughness: 0.34};
+export const steelDark = {color: '#39414b', metalness: 0.9, roughness: 0.45};
+export const paper = {color: '#cdc1a4', metalness: 0.0, roughness: 0.94};
+export const rubber = {color: '#0f1216', metalness: 0.04, roughness: 0.96};
+export const cavity = {color: '#080b0f', metalness: 0.15, roughness: 0.92};
+export const amber = {color: '#e08a1e', emissive: '#e08a1e', emissiveIntensity: 0.9, metalness: 0.1, roughness: 0.55};
+export const copper = {color: '#b8792f', metalness: 1.0, roughness: 0.32};

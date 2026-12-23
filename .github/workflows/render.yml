@@ -2,67 +2,63 @@ name: render
 on:
   workflow_dispatch:
     inputs:
-      job:
-        description: "probe | remotion | tts | transcribe | upscale"
+      composition:
+        description: "Remotion composition id"
         required: true
-        default: probe
+        default: CabinFilter
+      frames:
+        description: "frames to render (0 = whole composition)"
+        required: false
+        default: "300"
+      props:
+        description: "props JSON (content comes from here at run time)"
+        required: false
+        default: '{"partTitle":"","series":""}'
 jobs:
   probe:
-    if: ${{ inputs.job == 'probe' }}
     runs-on: ubuntu-latest
     steps:
-      - name: Runner specs
-        run: |
-          echo "cpus=$(nproc)"
-          free -m
-          df -h /
-          node -v || true
-          ffmpeg -version | head -2
-  remotion:
-    if: ${{ inputs.job == 'remotion' }}
+      - run: |
+          echo "cpus=$(nproc)"; free -m | head -2; df -h / | tail -1
+  render:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Install Chrome deps
+          cache: npm
+      - name: Chrome system libs
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq ffmpeg libnss3 libatk1.0-0 libatk-bridge2.0-0 libcups2 libdrm2 libxkbcommon0 libxcomposite1 libxdamage1 libxfixes3 libxrandr2 libgbm1 libpango-1.0-0 libcairo2 libasound2t64
-      - name: Toolchain check
+          sudo apt-get install -y -qq ffmpeg libnss3 libatk1.0-0 libatk-bridge2.0-0 libcups2 libdrm2 libxkbcommon0 libxcomposite1 libxdamage1 libxfixes3 libxrandr2 libgbm1 libpango-1.0-0 libcairo2 libasound2t64 fonts-noto-core
+      - name: Install deps
+        run: npm ci --no-audit --no-fund
+      - name: Ensure headless Chrome
+        run: npx remotion browser ensure
+      - name: Bundle
+        run: npx remotion bundle src/index.ts --out-dir build
+      - name: Props
+        run: printf '%s' '${{ inputs.props }}' > props.json && cat props.json
+      - name: Render (timed)
         run: |
-          set -e
-          node -v
-          npm -v
-          npx --yes remotion@4 --version
-          npx --yes remotion@4 browser ensure
-          echo "REMOTION_READY"
-  tts:
-    if: ${{ inputs.job == 'tts' }}
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: Deps
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
-      - name: Secret check
-        env:
-          R2_KEY: ${{ secrets.R2_ACCESS_KEY_ID }}
-        run: |
-          if [ -z "$R2_KEY" ]; then echo "missing R2_ACCESS_KEY_ID"; exit 1; fi
-          echo "tts ready"
-  transcribe:
-    if: ${{ inputs.job == 'transcribe' }}
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - run: pip install --quiet faster-whisper
-      - run: python3 -c "import faster_whisper; print('faster-whisper ok')"
-  upscale:
-    if: ${{ inputs.job == 'upscale' }}
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - run: pip install --quiet pillow numpy
-      - run: python3 -c "import PIL, numpy; print('pillow+numpy ok')"
+          set -o pipefail
+          FRAMES="${{ inputs.frames }}"
+          START=$(date +%s)
+          if [ "$FRAMES" = "0" ]; then
+            npx remotion render build "${{ inputs.composition }}" out/out.mp4 --props=props.json 2>&1 | tee render.log
+          else
+            npx remotion render build "${{ inputs.composition }}" out/out.mp4 --props=props.json --frames=0-$((FRAMES-1)) 2>&1 | tee render.log
+          fi
+          END=$(date +%s)
+          EL=$((END-START))
+          echo "TIMING total_seconds=$EL"
+          if [ "$FRAMES" != "0" ] && [ "$EL" -gt 0 ]; then
+            echo "TIMING sec_per_frame=$(awk "BEGIN{printf \"%.3f\", $EL/$FRAMES}")"
+            echo "TIMING frames_per_minute=$(awk "BEGIN{printf \"%.1f\", $FRAMES*60/$EL}")"
+          fi
+          ls -lh out/ || true
+      - name: Cleanup (no artifacts kept)
+        if: always()
+        run: rm -rf out build
