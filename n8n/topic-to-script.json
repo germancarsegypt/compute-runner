@@ -1,0 +1,45 @@
+{
+  "name": "موضوع → سكريبت عربي",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "b1a1f0c2-1111-4a11-9a11-000000000001",
+      "name": "When clicking Test workflow",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [-220, 0]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {"id": "a1", "name": "topic", "value": "فلتر الكابينة — إزاي بيشتغل", "type": "string"},
+            {"id": "a2", "name": "seconds", "value": 60, "type": "number"}
+          ]
+        },
+        "options": {}
+      },
+      "id": "b1a1f0c2-1111-4a11-9a11-000000000002",
+      "name": "الموضوع",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [0, 0]
+    },
+    {
+      "parameters": {
+        "jsCode": "// يبني هيكل سكريبت عربي من الموضوع — من غير أي API key\nconst topic = $input.first().json.topic;\nconst seconds = $input.first().json.seconds || 60;\nconst lines = Math.max(6, Math.round(seconds / 6));\nconst script = [\n  `الهوك: ${topic} — اللي محدش قالهولك`,\n  `السطر ١: ${topic} مش قطعة زيادة، دي اللي بتمنع الروايح والتراب من إنها تدخل الكابينة.`,\n  `السطر ٢: لو سايبه سنة، الفلتر بيتقفل والهوا بيقل — والتكييف بيشتغل أكتر ويبرّد أقل.`,\n  `السطر ٣: التغيير بيتم كل ١٥ ألف كيلو أو سنة، اللي يجي الأول.`,\n  `CTA: لو عايز تعرف المقاس الصح لعربيتك، اكتب الموديل في الكومنتات.`\n];\nreturn [{ json: { topic, seconds, lines, script, script_text: script.join('\\n') } }];"
+      },
+      "id": "b1a1f0c2-1111-4a11-9a11-000000000003",
+      "name": "سكريبت عربي",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [240, 0]
+    }
+  ],
+  "connections": {
+    "When clicking Test workflow": {"main": [[{"node": "الموضوع", "type": "main", "index": 0}]]},
+    "الموضوع": {"main": [[{"node": "سكريبت عربي", "type": "main", "index": 0}]]}
+  },
+  "settings": {"executionOrder": "v1"},
+  "pinData": {}
+}
